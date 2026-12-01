@@ -72,7 +72,16 @@ files and other runtime data must not be committed.
   page after confirming their current password. Related personal portal data is
   removed, and the final administrator account cannot delete itself.
 - Users can upload an optional wide cover photo for their partner profile and
-  remove it again to restore the standard gradient background.
+  remove it again to restore the standard gradient background. Administrators
+  can also upload or remove profile and cover photos while editing another
+  member's profile.
+- Partner profiles show the groups the member belongs to, with direct links to
+  each group page.
+- Adding a portal user or external guest to a meeting guest list sends a
+  transactional confirmation email with the meeting date, time and address.
+  The email includes a stable `.ics` download link for adding the meeting to a
+  calendar, and the same calendar download is available from the meeting page;
+  the calendar file contains no attendee information.
 - Each group page shows a two-column industry overview with counts and scrollable
   lists for industries represented in the group and industries still missing.
   Both lists are calculated from the existing profile labels and require no
@@ -235,6 +244,7 @@ the migrations that have not previously been applied, in numeric order:
 | 023 | Account lifecycle for profiles created before invitation (`unclaimed`, `invited`, `active`) |
 | 024 | Partner-profile cover-picture metadata |
 | 025 | Member-created group bulletins with title, category, status and expiry |
+| 026 | Stable meeting-calendar tokens for confirmation emails and ICS downloads |
 
 The project does not yet have a migration ledger. Record the last applied
 migration as part of the deployment notes. Back up the database before applying
@@ -360,8 +370,9 @@ unless the safety checks are deliberately changed.
 If GitHub Actions deployment is unavailable:
 
 1. Back up the current `portal/` directory and PostgreSQL database.
-2. Apply any required database migrations. Apply migration 024 when upgrading
-   from 023; a database that still ends at 021 needs migrations 022 through 024.
+2. Apply any required database migrations. Apply migrations 025 and 026 when
+   upgrading from 024; a database that still ends at 021 needs migrations 022
+   through 026 in numeric order.
 3. Run `pwsh -NoProfile -File scripts/build-deploy.ps1`.
 4. Upload the contents of `dist/portal/` to `portal/`.
 5. Do not modify `portal-config.php`, `portal-private/` or `public_html/`.

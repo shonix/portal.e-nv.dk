@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS meetings (
   cover_image_stored_name TEXT UNIQUE,
   cover_image_mime_type TEXT,
   cover_image_size BIGINT,
+  calendar_token TEXT NOT NULL UNIQUE DEFAULT md5(random()::text || clock_timestamp()::text),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

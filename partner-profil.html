@@ -139,6 +139,26 @@
       line-height: 1.4;
     }
 
+    .group-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .group-link {
+      display: inline-flex;
+      padding: 7px 10px;
+      border: 1px solid #c8d4e4;
+      border-radius: 999px;
+      background: #f3f6fb;
+      color: var(--green);
+      font-size: 14px;
+      font-weight: bold;
+      text-decoration: none;
+    }
+
+    .group-link:hover { background: #e8eef8; }
+
     a {
       color: var(--green);
       text-underline-offset: 3px;
@@ -177,6 +197,10 @@
           <dt>Brancher</dt>
           <dd id="labels"></dd>
         </div>
+        <div>
+          <dt>Grupper</dt>
+          <dd class="group-list" id="groups"></dd>
+        </div>
         <div id="company-row">
           <dt>Virksomhed</dt>
           <dd><a id="company-link" target="_blank" rel="noopener"></a></dd>
@@ -193,7 +217,7 @@
     </section>
   </main>
 
-  <script src="portal-data.js?v=20260811-01"></script><script src="portal-header.js?v=20260811-04"></script>
+  <script src="portal-data.js?v=20261201-01"></script><script src="portal-header.js?v=20260811-04"></script>
   <script>
     var parameters = new URLSearchParams(window.location.search);
     var id = parameters.get("id");
@@ -216,6 +240,12 @@
       document.getElementById("company-heading").textContent = partner.company || "";
       document.getElementById("biography").textContent = partner.biography || "";
       document.getElementById("labels").textContent = partner.labels || "";
+      var groups = partner.groups || [];
+      document.getElementById("groups").innerHTML = groups.length
+        ? groups.map(function (group) {
+            return '<a class="group-link" href="gruppe.html?id=' + encodeURIComponent(group.id) + '">' + PortalData.escape(group.name) + '</a>';
+          }).join("")
+        : '<span>Ingen grupper endnu.</span>';
 
       var linkedinName = document.getElementById("linkedin-name");
       linkedinName.textContent = partner.name;

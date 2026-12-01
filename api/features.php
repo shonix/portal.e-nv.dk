@@ -537,13 +537,36 @@ if ($method === 'POST' && $action === 'admin-meeting-settings') {
         'UPDATE meetings SET rsvp_approval_mode = :mode WHERE id = :id'
     );
     $statement->execute(['mode' => $mode, 'id' => (int) $body['meetingId']]);
+    $emailDelivery = null;
     if ($mode === 'automatic') {
+        $pendingRecipients = $pdo->prepare(
+            "SELECT u.email
+             FROM meeting_rsvps mr
+             JOIN users u ON u.id = mr.user_id
+             WHERE mr.meeting_id = :meeting_id
+               AND mr.response = 'attending'
+               AND mr.approval_status = 'pending'"
+        );
+        $pendingRecipients->execute(['meeting_id' => (int) $body['meetingId']]);
+        $recipientEmails = $pendingRecipients->fetchAll(PDO::FETCH_COLUMN);
         $pdo->prepare(
             "UPDATE meeting_rsvps SET approval_status = 'confirmed', reviewed_at = NOW(), reviewed_by = :reviewed_by
              WHERE meeting_id = :meeting_id AND response = 'attending' AND approval_status = 'pending'"
         )->execute(['reviewed_by' => $userId, 'meeting_id' => (int) $body['meetingId']]);
+        $sent = 0;
+        $failed = 0;
+        foreach ($recipientEmails as $recipientEmail) {
+            $delivery = sendMeetingRegistrationConfirmation(
+                $pdo,
+                $config,
+                (int) $body['meetingId'],
+                (string) $recipientEmail
+            );
+            $delivery['sent'] ? $sent++ : $failed++;
+        }
+        $emailDelivery = ['total' => count($recipientEmails), 'sent' => $sent, 'failed' => $failed];
     }
-    respond(['approvalMode' => $mode]);
+    respond(['approvalMode' => $mode, 'emailDelivery' => $emailDelivery]);
 }
 
 if ($method === 'POST' && $action === 'admin-send-meeting-invitations') {
@@ -767,6 +790,7 @@ if ($method === 'POST' && $action === 'guest-meeting-rsvp') {
     if (!in_array($body['response'], ['attending', 'not_attending'], true)) {
         respond(['error' => 'Ugyldigt svar.'], 422);
     }
+    $sendConfirmation = false;
     $pdo->beginTransaction();
     try {
         $statement = $pdo->prepare(
@@ -816,6 +840,7 @@ if ($method === 'POST' && $action === 'guest-meeting-rsvp') {
                 ]);
                 $guestId = (int) $insertGuest->fetchColumn();
                 $createdByInvitation = true;
+                $sendConfirmation = true;
             }
         } elseif ($body['response'] === 'not_attending' && $guestId > 0 && $createdByInvitation) {
             $deleteGuest = $pdo->prepare('DELETE FROM meeting_guests WHERE id = :id');
@@ -836,7 +861,10 @@ if ($method === 'POST' && $action === 'guest-meeting-rsvp') {
         $update->bindValue(':id', (int) $invitation['id'], PDO::PARAM_INT);
         $update->execute();
         $pdo->commit();
-        respond(['response' => $body['response']]);
+        $emailDelivery = $sendConfirmation
+            ? sendMeetingRegistrationConfirmation($pdo, $config, (int) $invitation['meeting_id'], (string) $invitation['email'])
+            : null;
+        respond(['response' => $body['response'], 'emailDelivery' => $emailDelivery]);
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $error;
@@ -898,6 +926,11 @@ if ($method === 'POST' && $action === 'meeting-rsvp') {
     $meeting = $meetingQuery->fetch();
     if (!$meeting) respond(['error' => 'Invitationen findes ikke, eller du er ikke inviteret.'], 404);
     if ($meeting['status'] === 'cancelled') respond(['error' => 'Mødet er aflyst.'], 422);
+    $existingResponse = $pdo->prepare(
+        'SELECT response, approval_status FROM meeting_rsvps WHERE meeting_id = :meeting_id AND user_id = :user_id'
+    );
+    $existingResponse->execute(['meeting_id' => (int) $meeting['id'], 'user_id' => $userId]);
+    $previousRsvp = $existingResponse->fetch() ?: null;
     $approval = $body['response'] === 'not_attending'
         ? 'declined'
         : ($meeting['rsvp_approval_mode'] === 'manual' ? 'pending' : 'confirmed');
@@ -914,7 +947,18 @@ if ($method === 'POST' && $action === 'meeting-rsvp') {
         'response' => $body['response'],
         'approval_status' => $approval,
     ]);
-    respond(['response' => $body['response'], 'approvalStatus' => $approval]);
+    $emailDelivery = null;
+    if (
+        $body['response'] === 'attending'
+        && $approval === 'confirmed'
+        && (!$previousRsvp || $previousRsvp['response'] !== 'attending' || $previousRsvp['approval_status'] !== 'confirmed')
+    ) {
+        $emailStatement = $pdo->prepare('SELECT email FROM users WHERE id = :id');
+        $emailStatement->execute(['id' => $userId]);
+        $recipient = (string) ($emailStatement->fetchColumn() ?: '');
+        $emailDelivery = sendMeetingRegistrationConfirmation($pdo, $config, (int) $meeting['id'], $recipient);
+    }
+    respond(['response' => $body['response'], 'approvalStatus' => $approval, 'emailDelivery' => $emailDelivery]);
 }
 
 if ($method === 'POST' && $action === 'admin-review-rsvp') {
@@ -924,6 +968,18 @@ if ($method === 'POST' && $action === 'admin-review-rsvp') {
     if (!in_array($body['approvalStatus'], ['confirmed', 'declined'], true)) {
         respond(['error' => 'Ugyldig godkendelsesstatus.'], 422);
     }
+    $existing = $pdo->prepare(
+        'SELECT mr.approval_status, u.email
+         FROM meeting_rsvps mr
+         JOIN users u ON u.id = mr.user_id
+         WHERE mr.meeting_id = :meeting_id AND mr.user_id = :user_id AND mr.response = \'attending\''
+    );
+    $existing->execute([
+        'meeting_id' => (int) $body['meetingId'],
+        'user_id' => (int) $body['userId'],
+    ]);
+    $existingRsvp = $existing->fetch();
+    if (!$existingRsvp) respond(['error' => 'Tilmeldingen findes ikke.'], 404);
     $statement = $pdo->prepare(
         'UPDATE meeting_rsvps SET approval_status = :status, reviewed_at = NOW(), reviewed_by = :reviewed_by
          WHERE meeting_id = :meeting_id AND user_id = :user_id AND response = \'attending\''
@@ -934,7 +990,16 @@ if ($method === 'POST' && $action === 'admin-review-rsvp') {
         'meeting_id' => (int) $body['meetingId'],
         'user_id' => (int) $body['userId'],
     ]);
-    respond(['ok' => true]);
+    $emailDelivery = null;
+    if ($body['approvalStatus'] === 'confirmed' && $existingRsvp['approval_status'] !== 'confirmed') {
+        $emailDelivery = sendMeetingRegistrationConfirmation(
+            $pdo,
+            $config,
+            (int) $body['meetingId'],
+            (string) $existingRsvp['email']
+        );
+    }
+    respond(['ok' => true, 'emailDelivery' => $emailDelivery]);
 }
 
 if ($method === 'GET' && $action === 'admin-meeting-attendance') {
@@ -1102,7 +1167,16 @@ if ($method === 'POST' && $action === 'admin-import-meeting-guests') {
         $pdo->rollBack();
         throw $exception;
     }
-    respond(['imported' => count($validated)], 201);
+    $sent = 0;
+    $failed = 0;
+    foreach ($validated as $guest) {
+        $delivery = sendMeetingRegistrationConfirmation($pdo, $config, $meetingId, $guest['email']);
+        $delivery['sent'] ? $sent++ : $failed++;
+    }
+    respond([
+        'imported' => count($validated),
+        'emailDelivery' => ['total' => count($validated), 'sent' => $sent, 'failed' => $failed],
+    ], 201);
 }
 
 if ($method === 'POST' && $action === 'admin-remove-meeting-guest') {

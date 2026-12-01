@@ -13,13 +13,18 @@ $checks = [
     'api/index.php' => [
         'function profileCoverDirectory',
         'function profileCoverUrl',
-        "\$action === 'profile-cover'",
-        "\$action === 'delete-profile-cover'",
+        "'profile-cover', 'admin-profile-cover'",
+        "'delete-profile-cover', 'admin-delete-profile-cover'",
         'profileCoverImageUrl',
         'profileCoverStoredName',
         'getimagesize((string) $file[\'tmp_name\'])',
     ],
-    'portal-data.js' => ['uploadProfileCover:function', 'deleteProfileCover:function'],
+    'portal-data.js' => [
+        'uploadProfileCover:function',
+        'deleteProfileCover:function',
+        'uploadAdminProfileCover:function',
+        'deleteAdminProfileCover:function',
+    ],
     'min-profil.html' => [
         'id="profile-cover-input"',
         'id="cover-preview"',
@@ -28,6 +33,13 @@ $checks = [
         'PortalData.deleteProfileCover(',
         'Se min profil som andre ser den',
         'target="_blank"',
+    ],
+    'admin-profil.html' => [
+        'id="profile-cover-input"',
+        'id="cover-preview"',
+        'id="remove-profile-cover"',
+        'PortalData.uploadAdminProfileCover(',
+        'PortalData.deleteAdminProfileCover(',
     ],
     'partner-profil.html' => ['id="profile-cover"', 'partner.profileCoverImageUrl'],
 ];
@@ -49,4 +61,4 @@ if ($failures !== []) {
     exit(1);
 }
 
-fwrite(STDOUT, "OK: Brugere kan uploade, vise og fjerne profilcovers sikkert.\n");
+fwrite(STDOUT, "OK: Brugere og administratorer kan uploade, vise og fjerne profilcovers sikkert.\n");

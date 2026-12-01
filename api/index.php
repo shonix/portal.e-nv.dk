@@ -211,6 +211,8 @@ function meetingByKey(PDO $pdo, string $meetingKey): ?array
 {
     $meeting = $pdo->prepare(
         'SELECT id, id::text AS "idText", slug, title, status,
+                meeting_date::text AS "date", to_char(meeting_time, \'HH24:MI\') AS "time",
+                address, calendar_token AS "calendarToken",
                 (SELECT COUNT(*) FROM meeting_groups mg WHERE mg.meeting_id = meetings.id)::int AS "groupCount"
          FROM meetings
          WHERE (:numeric_id > 0 AND id = :numeric_id) OR slug = :slug'
@@ -218,6 +220,41 @@ function meetingByKey(PDO $pdo, string $meetingKey): ?array
     $numericId = ctype_digit($meetingKey) ? (int) $meetingKey : 0;
     $meeting->execute(['numeric_id' => $numericId, 'slug' => $meetingKey]);
     return $meeting->fetch() ?: null;
+}
+
+function meetingCalendarUrl(array $config, string $calendarToken): string
+{
+    return portalBaseUrl($config) . '/api/index.php?action=meeting-calendar&token=' . urlencode($calendarToken);
+}
+
+function sendMeetingRegistrationConfirmation(PDO $pdo, array $config, int $meetingId, string $email): array
+{
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['sent' => false, 'error' => 'Ugyldig e-mailadresse.'];
+    }
+    $statement = $pdo->prepare(
+        'SELECT title, meeting_date::text AS date, to_char(meeting_time, \'HH24:MI\') AS time,
+                address, calendar_token AS "calendarToken"
+         FROM meetings WHERE id = :id'
+    );
+    $statement->execute(['id' => $meetingId]);
+    $meeting = $statement->fetch();
+    if (!$meeting) return ['sent' => false, 'error' => 'Mødet findes ikke.'];
+
+    $subjectTitle = (string) preg_replace('/[\r\n]+/', ' ', (string) $meeting['title']);
+    $subject = 'Mødebekræftelse: ' . $subjectTitle;
+    $body = "Kære deltager,\n\n" .
+        'Vi glæder os til at se dig til mødet den ' . (new DateTimeImmutable((string) $meeting['date']))->format('d.m.Y') .
+        ' kl. ' . (string) $meeting['time'] . ' på ' . (string) $meeting['address'] . ".\n\n" .
+        "Tilføj mødet til din kalender her:\n" .
+        meetingCalendarUrl($config, (string) $meeting['calendarToken']) .
+        "\n\nVenlig hilsen\nEjendomsnetværket";
+    return sendPortalMail($config, $email, $subject, $body);
+}
+
+function escapeIcsText(string $value): string
+{
+    return str_replace(["\\", ";", ",", "\r\n", "\r", "\n"], ["\\\\", "\\;", "\\,", "\\n", "\\n", "\\n"], $value);
 }
 
 function selfGuestProfile(PDO $pdo, int $userId): ?array
@@ -702,6 +739,55 @@ if ($method === 'GET' && $action === 'session') {
     respond(['loggedIn' => isset($_SESSION['user_id']), 'id' => isset($_SESSION['user_id']) ? (string) $_SESSION['user_id'] : null, 'role' => $_SESSION['role'] ?? null, 'email' => $email]);
 }
 
+if ($method === 'GET' && $action === 'meeting-calendar') {
+    $token = trim((string) ($_GET['token'] ?? ''));
+    if ($token === '' || strlen($token) > 128) respond(['error' => 'Kalenderlinket er ugyldigt.'], 422);
+    $statement = $pdo->prepare(
+        'SELECT id, slug, title, meeting_date::text AS date,
+                to_char(meeting_time, \'HH24:MI:SS\') AS time, address, status
+         FROM meetings WHERE calendar_token = :token'
+    );
+    $statement->execute(['token' => $token]);
+    $meeting = $statement->fetch();
+    if (!$meeting) respond(['error' => 'Kalenderlinket findes ikke.'], 404);
+
+    $timezone = new DateTimeZone('Europe/Copenhagen');
+    $startsAt = new DateTimeImmutable($meeting['date'] . ' ' . $meeting['time'], $timezone);
+    $endsAt = $startsAt->modify('+1 hour');
+    $startsUtc = $startsAt->setTimezone(new DateTimeZone('UTC'));
+    $endsUtc = $endsAt->setTimezone(new DateTimeZone('UTC'));
+    $meetingUrl = portalBaseUrl($config) . '/moede.html?id=' . urlencode((string) $meeting['slug']);
+    $calendar = implode("\r\n", [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Ejendomsnetværket//Partnerportalen//DA',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'BEGIN:VEVENT',
+        'UID:meeting-' . (int) $meeting['id'] . '@portal.e-nv.dk',
+        'DTSTAMP:' . gmdate('Ymd\\THis\\Z'),
+        'DTSTART:' . $startsUtc->format('Ymd\\THis\\Z'),
+        'DTEND:' . $endsUtc->format('Ymd\\THis\\Z'),
+        'SUMMARY:' . escapeIcsText((string) $meeting['title']),
+        'LOCATION:' . escapeIcsText((string) $meeting['address']),
+        'URL:' . escapeIcsText($meetingUrl),
+        'STATUS:' . ($meeting['status'] === 'cancelled' ? 'CANCELLED' : 'CONFIRMED'),
+        'END:VEVENT',
+        'END:VCALENDAR',
+        '',
+    ]);
+    $downloadName = preg_replace('/[^a-z0-9-]+/i', '-', (string) $meeting['slug']) ?: 'moede';
+    header_remove('Content-Type');
+    header('Content-Type: text/calendar; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $downloadName . '.ics"');
+    header('Content-Length: ' . strlen($calendar));
+    header('Cache-Control: private, max-age=3600');
+    header('X-Content-Type-Options: nosniff');
+    session_write_close();
+    echo $calendar;
+    exit;
+}
+
 if ($method === 'POST' && in_array($action, ['profile-picture', 'admin-profile-picture'], true)) {
     $targetUserId = $userId;
     if ($action === 'admin-profile-picture') {
@@ -828,8 +914,15 @@ if ($method === 'GET' && $action === 'profile-picture') {
     exit;
 }
 
-if ($method === 'POST' && $action === 'profile-cover') {
-    requireLogin();
+if ($method === 'POST' && in_array($action, ['profile-cover', 'admin-profile-cover'], true)) {
+    $targetUserId = $userId;
+    if ($action === 'admin-profile-cover') {
+        requireAdmin();
+        $targetUserId = (int) ($_POST['userId'] ?? 0);
+        if ($targetUserId <= 0) respond(['error' => 'Vælg en bruger.'], 422);
+    } else {
+        requireLogin();
+    }
     $file = $_FILES['file'] ?? null;
     $uploadError = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
     if (in_array($uploadError, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
@@ -857,7 +950,7 @@ if ($method === 'POST' && $action === 'profile-cover') {
                 profile_cover_stored_name AS "profileCoverStoredName"
          FROM partners WHERE user_id = :user_id'
     );
-    $partnerStatement->execute(['user_id' => $userId]);
+    $partnerStatement->execute(['user_id' => $targetUserId]);
     $partner = $partnerStatement->fetch();
     if (!$partner) respond(['error' => 'Gem profilen, før du uploader et coverbillede.'], 422);
     $directory = profileCoverDirectory($config);
@@ -898,14 +991,23 @@ if ($method === 'POST' && $action === 'profile-cover') {
     respond(['partner' => $partner]);
 }
 
-if ($method === 'POST' && $action === 'delete-profile-cover') {
-    requireLogin();
+if ($method === 'POST' && in_array($action, ['delete-profile-cover', 'admin-delete-profile-cover'], true)) {
+    $targetUserId = $userId;
+    if ($action === 'admin-delete-profile-cover') {
+        requireAdmin();
+        $body = requestBody();
+        required($body, ['userId']);
+        $targetUserId = (int) $body['userId'];
+        if ($targetUserId <= 0) respond(['error' => 'Vælg en bruger.'], 422);
+    } else {
+        requireLogin();
+    }
     $existing = $pdo->prepare(
         'SELECT id, profile_picture_stored_name AS "profilePictureStoredName",
                 profile_cover_stored_name AS "profileCoverStoredName"
          FROM partners WHERE user_id = :user_id'
     );
-    $existing->execute(['user_id' => $userId]);
+    $existing->execute(['user_id' => $targetUserId]);
     $partner = $existing->fetch();
     if (!$partner) respond(['error' => 'Profilen findes ikke.'], 404);
     $storedName = (string) ($partner['profileCoverStoredName'] ?? '');
@@ -1223,6 +1325,7 @@ if ($method === 'GET' && $action === 'meetings') {
     $meetings = $pdo->query(
         'SELECT m.id::text, m.slug, m.title, m.meeting_date::text AS "date",
                 to_char(m.meeting_time, \'HH24:MI\') AS "time", m.address,
+                m.calendar_token AS "calendarToken",
                 m.cover_image_stored_name AS "coverImageStoredName",
                 CASE
                     WHEN m.status = \'cancelled\' THEN \'cancelled\'
@@ -1623,6 +1726,7 @@ if ($method === 'POST' && $action === 'public-meeting-guest') {
     $attempts[] = $now;
     $_SESSION['public_guest_registration_attempts'] = $attempts;
 
+    $createdGuest = false;
     $pdo->beginTransaction();
     try {
         $meetingLock = $pdo->prepare('SELECT id FROM meetings WHERE id = :id FOR UPDATE');
@@ -1649,6 +1753,7 @@ if ($method === 'POST' && $action === 'public-meeting-guest') {
                 'company' => $company,
                 'email' => $email,
             ]);
+            $createdGuest = true;
         }
         $pdo->commit();
     } catch (Throwable $exception) {
@@ -1656,7 +1761,10 @@ if ($method === 'POST' && $action === 'public-meeting-guest') {
         throw $exception;
     }
 
-    respond(['registered' => true], 201);
+    $emailDelivery = $createdGuest
+        ? sendMeetingRegistrationConfirmation($pdo, $config, (int) $meeting['id'], $email)
+        : null;
+    respond(['registered' => true, 'emailDelivery' => $emailDelivery], 201);
 }
 
 if ($method === 'GET' && $action === 'meeting-self-guest') {
@@ -1707,6 +1815,7 @@ if ($method === 'POST' && $action === 'meeting-self-guest') {
         respond(['error' => 'Din profil har ikke en gyldig e-mailadresse.'], 422);
     }
 
+    $createdGuest = false;
     $pdo->beginTransaction();
     try {
         $existing = $pdo->prepare(
@@ -1750,6 +1859,7 @@ if ($method === 'POST' && $action === 'meeting-self-guest') {
                 'id' => (int) $guestId,
             ]);
         } else {
+            $createdGuest = true;
             $save = $pdo->prepare(
                 'INSERT INTO meeting_guests
                     (meeting_id, added_by, registered_user_id, name, company, email)
@@ -1775,7 +1885,10 @@ if ($method === 'POST' && $action === 'meeting-self-guest') {
         $pdo->rollBack();
         throw $exception;
     }
-    respond(['registered' => true, 'guest' => $guest], 201);
+    $emailDelivery = $createdGuest
+        ? sendMeetingRegistrationConfirmation($pdo, $config, (int) $meeting['id'], $email)
+        : null;
+    respond(['registered' => true, 'guest' => $guest, 'emailDelivery' => $emailDelivery], 201);
 }
 
 if ($method === 'GET' && $action === 'meeting-guests') {
@@ -1826,7 +1939,9 @@ if ($method === 'POST' && $action === 'meeting-guests') {
         'company' => trim((string) $body['company']),
         'email' => $email,
     ]);
-    respond(['guest' => $statement->fetch()], 201);
+    $guest = $statement->fetch();
+    $emailDelivery = sendMeetingRegistrationConfirmation($pdo, $config, (int) $meeting['id'], $email);
+    respond(['guest' => $guest, 'emailDelivery' => $emailDelivery], 201);
 }
 
 if ($method === 'GET' && $action === 'partner-detail') {
@@ -1839,7 +1954,18 @@ if ($method === 'GET' && $action === 'partner-detail') {
                 p.industry, p.company, p.company_url AS "companyUrl", p.email, p.phone, p.biography,
                 p.profile_picture_stored_name AS "profilePictureStoredName",
                 p.profile_cover_stored_name AS "profileCoverStoredName",
-                COALESCE(string_agg(DISTINCT l.name, \', \' ORDER BY l.name), \'\') AS labels
+                COALESCE(string_agg(DISTINCT l.name, \', \' ORDER BY l.name), \'\') AS labels,
+                COALESCE((
+                    SELECT json_agg(json_build_object(\'id\', group_rows.id::text, \'name\', group_rows.name) ORDER BY group_rows.name)
+                    FROM (
+                        SELECT DISTINCT g.id, g.name
+                        FROM users membership_user
+                        JOIN group_members gm ON gm.user_id = membership_user.id
+                        JOIN groups g ON g.id = gm.group_id
+                        WHERE membership_user.id = p.user_id
+                           OR (p.user_id IS NULL AND LOWER(TRIM(membership_user.email)) = LOWER(TRIM(p.email)))
+                    ) group_rows
+                ), \'[]\'::json) AS groups
          FROM partners p
          LEFT JOIN partner_profile_labels ppl ON ppl.partner_id = p.id
          LEFT JOIN partner_labels l ON l.id = ppl.label_id
@@ -1851,6 +1977,7 @@ if ($method === 'GET' && $action === 'partner-detail') {
         'slug' => $slug,
     ]);
     $partner = $statement->fetch() ?: null;
+    if ($partner) $partner['groups'] = json_decode((string) $partner['groups'], true) ?: [];
     attachProfilePictureUrl($partner);
     respond(['partner' => $partner]);
 }
@@ -1871,7 +1998,16 @@ if ($method === 'GET' && $action === 'my-profile') {
                 p.profile_picture_stored_name AS "profilePictureStoredName",
                 p.profile_cover_stored_name AS "profileCoverStoredName",
                 COALESCE(string_agg(DISTINCT l.name, \', \' ORDER BY l.name), \'\') AS labels,
-                COALESCE(json_agg(DISTINCT l.id::text) FILTER (WHERE l.id IS NOT NULL), \'[]\'::json) AS "labelIds"
+                COALESCE(json_agg(DISTINCT l.id::text) FILTER (WHERE l.id IS NOT NULL), \'[]\'::json) AS "labelIds",
+                COALESCE((
+                    SELECT json_agg(json_build_object(\'id\', group_rows.id::text, \'name\', group_rows.name) ORDER BY group_rows.name)
+                    FROM (
+                        SELECT DISTINCT g.id, g.name
+                        FROM group_members gm
+                        JOIN groups g ON g.id = gm.group_id
+                        WHERE gm.user_id = p.user_id
+                    ) group_rows
+                ), \'[]\'::json) AS groups
          FROM partners p
          LEFT JOIN partner_profile_labels ppl ON ppl.partner_id = p.id
          LEFT JOIN partner_labels l ON l.id = ppl.label_id
@@ -1881,6 +2017,7 @@ if ($method === 'GET' && $action === 'my-profile') {
     $partner = $statement->fetch() ?: null;
     if ($partner) {
         $partner['labelIds'] = json_decode((string) $partner['labelIds'], true) ?: [];
+        $partner['groups'] = json_decode((string) $partner['groups'], true) ?: [];
         attachProfilePictureUrl($partner);
     }
     respond(['partner' => $partner, 'bulletinEmailsEnabled' => $bulletinEmailsEnabled]);
