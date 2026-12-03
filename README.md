@@ -79,9 +79,9 @@ files and other runtime data must not be committed.
   each group page.
 - Adding a portal user or external guest to a meeting guest list sends a
   transactional confirmation email with the meeting date, time and address.
-  The email includes a stable `.ics` download link for adding the meeting to a
-  calendar, and the same calendar download is available from the meeting page;
-  the calendar file contains no attendee information.
+  The email presents its stable `.ics` download as an HTML calendar button, and
+  the same calendar download is available from the meeting page; the calendar
+  file contains no attendee information.
 - Each group page shows a two-column industry overview with counts and scrollable
   lists for industries represented in the group and industries still missing.
   Both lists are calculated from the existing profile labels and require no

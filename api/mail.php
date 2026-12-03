@@ -50,6 +50,58 @@ function portalMailPrivacyFooter(array $config): string
         $baseUrl . '/privatlivspolitik.html';
 }
 
+function portalMailHtmlFooter(array $config, bool $includePreferencesFooter): string
+{
+    $baseUrl = rtrim(trim((string) ($config['portal_base_url'] ?? 'https://portal.e-nv.dk')), '/');
+    $profileUrl = htmlspecialchars($baseUrl . '/min-profil.html', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $privacyUrl = htmlspecialchars($baseUrl . '/privatlivspolitik.html', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $preferences = $includePreferencesFooter
+        ? '<p style="margin:0 0 8px;font-size:13px;line-height:1.55;color:#5d6b80;"><strong style="color:#15243a;">Vil du ændre, hvordan du modtager e-mails?</strong><br>' .
+          'Du kan <a href="' . $profileUrl . '" style="color:#163674;text-decoration:underline;">opdatere dine præferencer under Min profil</a>.</p>'
+        : '';
+    return '<div style="margin-top:28px;padding-top:18px;border-top:1px solid #d6dde3;">' .
+        $preferences .
+        '<p style="margin:0;font-size:13px;line-height:1.55;color:#5d6b80;">' .
+        '<a href="' . $privacyUrl . '" style="color:#163674;text-decoration:underline;">Læs, hvordan vi behandler dine oplysninger</a>.' .
+        '</p></div>';
+}
+
+function portalMailHtmlDocument(string $content): string
+{
+    return '<!doctype html><html lang="da"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>' .
+        '<body style="margin:0;padding:0;background:#f5f7f9;color:#15243a;font-family:Arial,Helvetica,sans-serif;">' .
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background:#f5f7f9;">' .
+        '<tr><td align="center" style="padding:28px 14px;">' .
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:620px;background:#ffffff;border:1px solid #d6dde3;border-radius:10px;">' .
+        '<tr><td style="padding:32px;">' . $content . '</td></tr></table>' .
+        '</td></tr></table></body></html>';
+}
+
+function portalMeetingConfirmationHtml(
+    string $title,
+    string $date,
+    string $time,
+    string $address,
+    string $calendarUrl
+): string
+{
+    $safeTitle = htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $safeDateTime = htmlspecialchars($date . ' kl. ' . $time, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $safeAddress = htmlspecialchars($address, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $safeCalendarUrl = htmlspecialchars($calendarUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    return '<p style="margin:0 0 8px;color:#5d6b80;font-size:12px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;">Mødebekræftelse</p>' .
+        '<h1 style="margin:0 0 24px;color:#15243a;font-size:24px;line-height:1.25;">' . $safeTitle . '</h1>' .
+        '<p style="margin:0 0 20px;font-size:16px;line-height:1.6;color:#15243a;">Kære deltager,</p>' .
+        '<p style="margin:0 0 20px;font-size:16px;line-height:1.6;color:#15243a;">Vi glæder os til at se dig til mødet.</p>' .
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px;border-collapse:collapse;">' .
+        '<tr><td style="width:110px;padding:8px 12px 8px 0;border-bottom:1px solid #e3e8ed;color:#5d6b80;font-size:14px;">Dato og tid</td>' .
+        '<td style="padding:8px 0;border-bottom:1px solid #e3e8ed;color:#15243a;font-size:15px;font-weight:bold;">' . $safeDateTime . '</td></tr>' .
+        '<tr><td style="width:110px;padding:8px 12px 8px 0;color:#5d6b80;font-size:14px;">Adresse</td>' .
+        '<td style="padding:8px 0;color:#15243a;font-size:15px;font-weight:bold;">' . $safeAddress . '</td></tr></table>' .
+        '<p style="margin:0 0 24px;"><a href="' . $safeCalendarUrl . '" style="display:inline-block;padding:12px 18px;border-radius:6px;background:#163674;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;">Tilføj mødet til din kalender</a></p>' .
+        '<p style="margin:0;font-size:16px;line-height:1.6;color:#15243a;">Venlig hilsen<br>Ejendomsnetværket</p>';
+}
+
 function portalPrepareMailAttachments(array $attachments): array
 {
     $prepared = [];
@@ -149,7 +201,8 @@ function sendPortalResendMail(
     string $to,
     string $subject,
     string $body,
-    array $attachments = []
+    array $attachments = [],
+    ?string $htmlBody = null
 ): array
 {
     $apiKey = trim((string) ($settings['api_key'] ?? ''));
@@ -173,6 +226,9 @@ function sendPortalResendMail(
         'subject' => $subject,
         'text' => $body,
     ];
+    if ($htmlBody !== null) {
+        $message['html'] = $htmlBody;
+    }
     if ($attachments !== []) {
         $message['attachments'] = array_map(
             static fn(array $attachment): array => [
@@ -217,7 +273,8 @@ function sendPortalGraphMail(
     string $to,
     string $subject,
     string $body,
-    array $attachments = []
+    array $attachments = [],
+    ?string $htmlBody = null
 ): array
 {
     $sender = trim((string) ($settings['sender_address'] ?? ''));
@@ -234,7 +291,10 @@ function sendPortalGraphMail(
     $senderName = trim((string) ($settings['sender_name'] ?? 'Ejendomsnetværket'));
     $message = [
         'subject' => $subject,
-        'body' => ['contentType' => 'Text', 'content' => $body],
+        'body' => [
+            'contentType' => $htmlBody !== null ? 'HTML' : 'Text',
+            'content' => $htmlBody ?? $body,
+        ],
         'from' => ['emailAddress' => ['address' => $sender, 'name' => $senderName]],
         'toRecipients' => [[
             'emailAddress' => ['address' => $to],
@@ -293,7 +353,8 @@ function sendPortalMail(
     string $subject,
     string $body,
     array $attachments = [],
-    bool $includePreferencesFooter = true
+    bool $includePreferencesFooter = true,
+    ?string $htmlBody = null
 ): array
 {
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
@@ -308,6 +369,13 @@ function sendPortalMail(
     $body .= $includePreferencesFooter
         ? portalMailPreferencesFooter($config)
         : portalMailPrivacyFooter($config);
+    if ($htmlBody !== null && trim($htmlBody) !== '') {
+        $htmlBody = portalMailHtmlDocument(
+            rtrim($htmlBody) . portalMailHtmlFooter($config, $includePreferencesFooter)
+        );
+    } else {
+        $htmlBody = null;
+    }
 
     $settings = portalMailSettings($config);
     $attachmentResult = portalPrepareMailAttachments($attachments);
@@ -320,10 +388,10 @@ function sendPortalMail(
     $preparedAttachments = $attachmentResult['attachments'];
     $provider = strtolower(trim((string) ($settings['provider'] ?? 'php_mail')));
     if ($provider === 'resend') {
-        return sendPortalResendMail($settings, $to, $subject, $body, $preparedAttachments);
+        return sendPortalResendMail($settings, $to, $subject, $body, $preparedAttachments, $htmlBody);
     }
     if ($provider === 'microsoft_graph') {
-        return sendPortalGraphMail($settings, $to, $subject, $body, $preparedAttachments);
+        return sendPortalGraphMail($settings, $to, $subject, $body, $preparedAttachments, $htmlBody);
     }
     if ($provider !== 'php_mail') {
         return portalMailFailure('E-mailtjenesten er ikke konfigureret.', "Unsupported mail provider: $provider");
@@ -338,13 +406,28 @@ function sendPortalMail(
             'The php_mail provider does not support attachments.'
         );
     }
-    $headers = implode("\r\n", [
+    $headers = [
         'From: ' . $senderName . ' <' . $sender . '>',
         'Reply-To: ' . $replyTo,
         'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-    ]);
-    $sent = mail($to, $subject, $body, $headers);
+    ];
+    $mailBody = $body;
+    if ($htmlBody !== null) {
+        $boundary = 'portal-' . bin2hex(random_bytes(16));
+        $headers[] = 'Content-Type: multipart/alternative; boundary="' . $boundary . '"';
+        $mailBody = '--' . $boundary . "\r\n" .
+            "Content-Type: text/plain; charset=UTF-8\r\n" .
+            "Content-Transfer-Encoding: 8bit\r\n\r\n" .
+            $body . "\r\n" .
+            '--' . $boundary . "\r\n" .
+            "Content-Type: text/html; charset=UTF-8\r\n" .
+            "Content-Transfer-Encoding: 8bit\r\n\r\n" .
+            $htmlBody . "\r\n" .
+            '--' . $boundary . "--\r\n";
+    } else {
+        $headers[] = 'Content-Type: text/plain; charset=UTF-8';
+    }
+    $sent = mail($to, $subject, $mailBody, implode("\r\n", $headers));
     return $sent
         ? portalMailResult(true)
         : portalMailFailure('E-mailen kunne ikke sendes af serveren.', 'PHP mail() returned false.');

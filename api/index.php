@@ -243,13 +243,22 @@ function sendMeetingRegistrationConfirmation(PDO $pdo, array $config, int $meeti
 
     $subjectTitle = (string) preg_replace('/[\r\n]+/', ' ', (string) $meeting['title']);
     $subject = 'Mødebekræftelse: ' . $subjectTitle;
+    $dateText = (new DateTimeImmutable((string) $meeting['date']))->format('d.m.Y');
+    $calendarUrl = meetingCalendarUrl($config, (string) $meeting['calendarToken']);
     $body = "Kære deltager,\n\n" .
-        'Vi glæder os til at se dig til mødet den ' . (new DateTimeImmutable((string) $meeting['date']))->format('d.m.Y') .
+        'Vi glæder os til at se dig til mødet den ' . $dateText .
         ' kl. ' . (string) $meeting['time'] . ' på ' . (string) $meeting['address'] . ".\n\n" .
         "Tilføj mødet til din kalender her:\n" .
-        meetingCalendarUrl($config, (string) $meeting['calendarToken']) .
+        $calendarUrl .
         "\n\nVenlig hilsen\nEjendomsnetværket";
-    return sendPortalMail($config, $email, $subject, $body);
+    $htmlBody = portalMeetingConfirmationHtml(
+        $subjectTitle,
+        $dateText,
+        (string) $meeting['time'],
+        (string) $meeting['address'],
+        $calendarUrl
+    );
+    return sendPortalMail($config, $email, $subject, $body, [], true, $htmlBody);
 }
 
 function escapeIcsText(string $value): string

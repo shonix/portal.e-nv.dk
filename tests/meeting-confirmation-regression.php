@@ -21,6 +21,7 @@ $checks = [
         'DTSTART:',
         'Kære deltager',
         'Tilføj mødet til din kalender her',
+        'sendPortalMail($config, $email, $subject, $body, [], true, $htmlBody)',
         "\$action === 'public-meeting-guest'",
         "\$action === 'meeting-self-guest'",
         "\$action === 'meeting-guests'",
@@ -39,6 +40,15 @@ $checks = [
         "\$action === 'admin-import-meeting-guests'",
         'sendMeetingRegistrationConfirmation(',
     ],
+    'api/mail.php' => [
+        'function portalMailHtmlDocument',
+        'function portalMailHtmlFooter',
+        'function portalMeetingConfirmationHtml',
+        'Tilføj mødet til din kalender</a>',
+        "'contentType' => \$htmlBody !== null ? 'HTML' : 'Text'",
+        '$message[\'html\'] = $htmlBody;',
+        'Content-Type: multipart/alternative',
+    ],
 ];
 
 $failures = [];
@@ -56,6 +66,30 @@ foreach ($checks as $file => $needles) {
 if ($failures !== []) {
     foreach ($failures as $failure) fwrite(STDERR, "FEJL: {$failure}\n");
     exit(1);
+}
+
+require_once $root . '/api/mail.php';
+$htmlDocument = portalMailHtmlDocument(
+    '<p>Test</p>' . portalMailHtmlFooter(['portal_base_url' => 'https://portal.e-nv.dk'], true)
+);
+foreach (['<!doctype html>', '<p>Test</p>', 'min-profil.html', 'privatlivspolitik.html'] as $needle) {
+    if (!str_contains($htmlDocument, $needle)) {
+        fwrite(STDERR, "FEJL: HTML-mailen mangler {$needle}.\n");
+        exit(1);
+    }
+}
+$confirmationHtml = portalMeetingConfirmationHtml(
+    'Møde & netværk',
+    '03.12.2026',
+    '09:30',
+    'Testvej 1 & 2',
+    'https://portal.e-nv.dk/api/index.php?action=meeting-calendar&token=test-token'
+);
+foreach (['Møde &amp; netværk', '03.12.2026 kl. 09:30', 'Testvej 1 &amp; 2', 'token=test-token', 'Tilføj mødet til din kalender'] as $needle) {
+    if (!str_contains($confirmationHtml, $needle)) {
+        fwrite(STDERR, "FEJL: Mødebekræftelsen mangler {$needle}.\n");
+        exit(1);
+    }
 }
 
 fwrite(STDOUT, "OK: Nye mødedeltagere får bekræftelse og en sikker ICS-kalenderfil.\n");
