@@ -247,7 +247,7 @@ function sendMeetingRegistrationConfirmation(PDO $pdo, array $config, int $meeti
     $calendarUrl = meetingCalendarUrl($config, (string) $meeting['calendarToken']);
     $body = "Kære deltager,\n\n" .
         'Vi glæder os til at se dig til mødet den ' . $dateText .
-        ' kl. ' . (string) $meeting['time'] . ' på ' . (string) $meeting['address'] . ".\n\n" .
+        ' kl. ' . (string) $meeting['time'] . ' på ' . (string) $meeting['address'] . "!\n\n" .
         "Tilføj mødet til din kalender her:\n" .
         $calendarUrl .
         "\n\nVenlig hilsen\nEjendomsnetværket";

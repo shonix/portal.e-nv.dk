@@ -45,7 +45,7 @@
     }
     document.getElementById("login-form").addEventListener("submit", async function (event) {
       event.preventDefault();
-      var error = document.getElementById("error"), button = event.target.querySelector("button"), startedAt = Date.now();
+      var error = document.getElementById("error"), button = event.target.querySelector('button[type="submit"]'), startedAt = Date.now();
       error.style.display = "none";
       button.disabled = true;
       try {

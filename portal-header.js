@@ -22,6 +22,12 @@
     ".site-footer p{margin:0;font-size:13px;line-height:1.5}",
     ".site-footer-nav{display:flex;flex-wrap:wrap;gap:10px 18px}",
     ".site-footer a{color:#163674;font-size:13px;text-underline-offset:3px}",
+    ".portal-password-field{position:relative;display:block;margin-top:5px}",
+    ".portal-password-field>input{margin-top:0!important;padding-right:48px!important}",
+    ".portal-password-toggle{position:absolute;top:1px;right:1px;bottom:1px;display:flex;width:44px!important;min-height:0!important;align-items:center;justify-content:center;margin:0!important;padding:0!important;border:0!important;border-left:1px solid #d6dde3!important;border-radius:0 5px 5px 0!important;background:transparent!important;color:#5d6b80!important;box-shadow:none!important;cursor:pointer}",
+    ".portal-password-toggle:hover{background:#f1f4f6!important;color:#163674!important}",
+    ".portal-password-toggle:focus-visible{outline:2px solid #163674;outline-offset:2px}",
+    ".portal-password-toggle svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}",
     ".onboarding-notice{position:relative;left:-8px;box-sizing:border-box;width:100vw;border-bottom:1px solid #b9cbe0;background:#edf4fb;color:#183a63;font-family:Arial,Helvetica,sans-serif}",
     ".onboarding-notice-inner{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;max-width:1180px;margin:0 auto;padding:14px 24px}",
     ".onboarding-notice-icon{display:flex;width:22px;height:22px;align-items:center;justify-content:center;margin-top:1px;border:2px solid currentColor;border-radius:50%;font-size:14px;font-style:normal;font-weight:bold;line-height:1}",
@@ -44,6 +50,56 @@
   footer.className = "site-footer";
   footer.innerHTML = '<div class="site-footer-inner"><p>&copy; '+new Date().getFullYear()+' Ejendomspartner Danmark ApS &middot; CVR 38502476</p><nav class="site-footer-nav" aria-label="Juridisk information"><a href="privatlivspolitik.html">Privatlivspolitik</a><a href="cookiepolitik.html">Cookiepolitik</a><a href="samtykke.html">E-mails og kommunikation</a></nav></div>';
   document.body.appendChild(footer);
+  var passwordToggleIndex = 0;
+  function passwordToggleIcon(visible) {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>' +
+      (visible ? '<path d="M3 3l18 18"/>' : '') + '</svg>';
+  }
+  function enhancePasswordFields(root) {
+    var inputs = [];
+    if (root instanceof Element && root.matches('input[type="password"]')) inputs.push(root);
+    if (root.querySelectorAll) inputs = inputs.concat(Array.from(root.querySelectorAll('input[type="password"]')));
+    inputs.forEach(function (input) {
+      if (input.dataset.passwordToggleReady === "true") return;
+      input.dataset.passwordToggleReady = "true";
+      if (!input.id) input.id = "portal-password-" + (++passwordToggleIndex);
+      var wrapper = document.createElement("span");
+      wrapper.className = "portal-password-field";
+      input.parentNode.insertBefore(wrapper, input);
+      wrapper.appendChild(input);
+      var toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "portal-password-toggle";
+      toggle.setAttribute("aria-controls", input.id);
+      toggle.setAttribute("aria-pressed", "false");
+      toggle.setAttribute("aria-label", "Vis adgangskode");
+      toggle.title = "Vis adgangskode";
+      toggle.innerHTML = passwordToggleIcon(false);
+      toggle.addEventListener("click", function () {
+        var visible = input.type === "text";
+        var start = input.selectionStart;
+        var end = input.selectionEnd;
+        input.type = visible ? "password" : "text";
+        visible = !visible;
+        var label = visible ? "Skjul adgangskode" : "Vis adgangskode";
+        toggle.setAttribute("aria-pressed", String(visible));
+        toggle.setAttribute("aria-label", label);
+        toggle.title = label;
+        toggle.innerHTML = passwordToggleIcon(visible);
+        input.focus({preventScroll:true});
+        if (start !== null && end !== null) input.setSelectionRange(start, end);
+      });
+      wrapper.appendChild(toggle);
+    });
+  }
+  enhancePasswordFields(document);
+  new MutationObserver(function (mutations) {
+    mutations.forEach(function (mutation) {
+      mutation.addedNodes.forEach(function (node) {
+        if (node.nodeType === Node.ELEMENT_NODE) enhancePasswordFields(node);
+      });
+    });
+  }).observe(document.body, {childList:true, subtree:true});
   PortalData.session().then(function (session) {
     header.querySelectorAll('[data-auth="guest"]').forEach(function (link) { link.style.display = session.loggedIn ? "none" : "inline"; });
     header.querySelectorAll('[data-auth="member"],[data-auth="logout"]').forEach(function (link) { link.style.display = session.loggedIn ? "inline" : "none"; });

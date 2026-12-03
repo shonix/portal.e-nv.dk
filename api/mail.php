@@ -89,10 +89,10 @@ function portalMeetingConfirmationHtml(
     $safeDateTime = htmlspecialchars($date . ' kl. ' . $time, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $safeAddress = htmlspecialchars($address, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $safeCalendarUrl = htmlspecialchars($calendarUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    return '<p style="margin:0 0 8px;color:#5d6b80;font-size:12px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;">Mødebekræftelse</p>' .
+    return '<p style="margin:0 0 8px;color:#5d6b80;font-size:12px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;">Tilmeldingsbekræftelse</p>' .
         '<h1 style="margin:0 0 24px;color:#15243a;font-size:24px;line-height:1.25;">' . $safeTitle . '</h1>' .
         '<p style="margin:0 0 20px;font-size:16px;line-height:1.6;color:#15243a;">Kære deltager,</p>' .
-        '<p style="margin:0 0 20px;font-size:16px;line-height:1.6;color:#15243a;">Vi glæder os til at se dig til mødet.</p>' .
+        '<p style="margin:0 0 20px;font-size:16px;line-height:1.6;color:#15243a;">Vi glæder os til at se dig til mødet!</p>' .
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px;border-collapse:collapse;">' .
         '<tr><td style="width:110px;padding:8px 12px 8px 0;border-bottom:1px solid #e3e8ed;color:#5d6b80;font-size:14px;">Dato og tid</td>' .
         '<td style="padding:8px 0;border-bottom:1px solid #e3e8ed;color:#15243a;font-size:15px;font-weight:bold;">' . $safeDateTime . '</td></tr>' .

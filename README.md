@@ -75,6 +75,8 @@ files and other runtime data must not be committed.
   remove it again to restore the standard gradient background. Administrators
   can also upload or remove profile and cover photos while editing another
   member's profile.
+- Password fields provide a shared eye button for temporarily showing or hiding
+  the value being entered, including login, registration and reset forms.
 - Partner profiles show the groups the member belongs to, with direct links to
   each group page.
 - Adding a portal user or external guest to a meeting guest list sends a

@@ -85,7 +85,7 @@ $confirmationHtml = portalMeetingConfirmationHtml(
     'Testvej 1 & 2',
     'https://portal.e-nv.dk/api/index.php?action=meeting-calendar&token=test-token'
 );
-foreach (['Møde &amp; netværk', '03.12.2026 kl. 09:30', 'Testvej 1 &amp; 2', 'token=test-token', 'Tilføj mødet til din kalender'] as $needle) {
+foreach (['Tilmeldingsbekræftelse', 'Møde &amp; netværk', 'Vi glæder os til at se dig til mødet!', '03.12.2026 kl. 09:30', 'Testvej 1 &amp; 2', 'token=test-token', 'Tilføj mødet til din kalender'] as $needle) {
     if (!str_contains($confirmationHtml, $needle)) {
         fwrite(STDERR, "FEJL: Mødebekræftelsen mangler {$needle}.\n");
         exit(1);
