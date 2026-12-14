@@ -126,7 +126,7 @@
             <p class="address" id="address"></p>
           </div>
           <div class="cover-self-guest" id="cover-self-guest" hidden>
-            <button class="self-guest-button" id="self-guest-button" type="button">Tilføj mig som gæst</button>
+            <button class="self-guest-button" id="self-guest-button" type="button">Tilføj mig til mødet</button>
             <p class="self-guest-notice" id="self-guest-notice" role="status"></p>
           </div>
         </div>
@@ -294,7 +294,7 @@
       var button = document.getElementById("self-guest-button");
       var notice = document.getElementById("self-guest-notice");
       button.disabled = status.registered || !status.profileComplete;
-      button.textContent = status.registered ? "Du er tilmeldt som gæst" : "Tilføj mig som gæst";
+      button.textContent = status.registered ? "Du er tilmeldt som gæst" : "Tilføj mig til mødet";
       if (status.registered) {
         notice.textContent = "Du står nu på mødets gæsteliste.";
       } else if (!status.profileComplete) {
