@@ -444,7 +444,7 @@
       if (meeting.coverImageUrl) document.querySelector(".cover").style.backgroundImage = 'linear-gradient(180deg,rgba(15,28,48,.08),rgba(15,28,48,.9)),url("'+meeting.coverImageUrl.replace(/"/g,"%22")+'")';
       document.getElementById("title").textContent = meeting.title;
       document.getElementById("date").textContent = new Date(meeting.date + "T00:00:00").toLocaleDateString("da-DK", { day:"numeric", month:"long", year:"numeric" });
-      document.getElementById("time").textContent = "kl. " + meeting.time;
+      document.getElementById("time").textContent = "kl. " + meeting.time + "–" + meeting.effectiveEndTime;
       var calendarLink = document.getElementById("calendar-link");
       calendarLink.href = "api/index.php?action=meeting-calendar&token=" + encodeURIComponent(meeting.calendarToken);
       calendarLink.hidden = !meeting.calendarToken;

@@ -13,7 +13,7 @@ function renderMeetingInvitationTemplate(string $template, string $recipientName
         '{{navn}}' => $recipientName,
         '{{møde}}' => (string) $meeting['title'],
         '{{dato}}' => (string) $meeting['meeting_date'],
-        '{{tid}}' => (string) $meeting['meeting_time'],
+        '{{tid}}' => $meeting['meeting_time'] . '–' . $meeting['effectiveEndTime'],
         '{{adresse}}' => (string) $meeting['address'],
     ]);
 }
@@ -576,7 +576,7 @@ if ($method === 'POST' && $action === 'admin-send-meeting-invitations') {
     $meetingId = (int) $body['meetingId'];
     $meetingQuery = $pdo->prepare(
         'SELECT id, title, meeting_date::text AS meeting_date,
-                to_char(meeting_time, \'HH24:MI\') AS meeting_time, address, invitation_token
+                to_char(meeting_time, \'HH24:MI\') AS meeting_time, to_char(ends_at, \'HH24:MI\') AS "effectiveEndTime", address, invitation_token
          FROM meetings WHERE id = :id'
     );
     $meetingQuery->execute(['id' => $meetingId]);
@@ -769,7 +769,7 @@ if ($method === 'GET' && $action === 'guest-meeting-invitation') {
     if ($token === '') respond(['error' => 'Invitationslinket mangler.'], 422);
     $statement = $pdo->prepare(
         'SELECT m.id::text AS "meetingId", m.title, m.meeting_date::text AS date,
-                to_char(m.meeting_time, \'HH24:MI\') AS time, m.address, m.status,
+                to_char(m.meeting_time, \'HH24:MI\') AS time, to_char(m.ends_at, \'HH24:MI\') AS "effectiveEndTime", m.address, m.status,
                 m.program_text AS program, m.location_text AS location,
                 gi.name, gi.company, gi.email, gi.response,
                 CASE WHEN gi.expires_at < NOW() THEN 1 ELSE 0 END AS expired
@@ -886,7 +886,7 @@ if ($method === 'GET' && $action === 'meeting-invitation') {
     $token = trim((string) ($_GET['token'] ?? ''));
     $statement = $pdo->prepare(
         'SELECT m.id::text, m.title, m.meeting_date::text AS "date",
-                to_char(m.meeting_time, \'HH24:MI\') AS "time", m.address, m.status,
+                to_char(m.meeting_time, \'HH24:MI\') AS "time", to_char(m.ends_at, \'HH24:MI\') AS "effectiveEndTime", m.address, m.status,
                 m.program_text AS "program", m.location_text AS "location",
                 m.rsvp_approval_mode AS "approvalMode",
                 mr.response, mr.approval_status AS "approvalStatus"

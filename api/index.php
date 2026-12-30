@@ -211,7 +211,7 @@ function meetingByKey(PDO $pdo, string $meetingKey): ?array
 {
     $meeting = $pdo->prepare(
         'SELECT id, id::text AS "idText", slug, title, status,
-                meeting_date::text AS "date", to_char(meeting_time, \'HH24:MI\') AS "time",
+                meeting_date::text AS "date", to_char(meeting_time, \'HH24:MI\') AS "time", to_char(ends_at, \'HH24:MI\') AS "effectiveEndTime",
                 address, calendar_token AS "calendarToken",
                 (SELECT COUNT(*) FROM meeting_groups mg WHERE mg.meeting_id = meetings.id)::int AS "groupCount"
          FROM meetings
@@ -220,6 +220,16 @@ function meetingByKey(PDO $pdo, string $meetingKey): ?array
     $numericId = ctype_digit($meetingKey) ? (int) $meetingKey : 0;
     $meeting->execute(['numeric_id' => $numericId, 'slug' => $meetingKey]);
     return $meeting->fetch() ?: null;
+}
+
+function meetingEndTime(array $body): ?string
+{
+    $end = nullable($body, 'endTime');
+    if ($end === null) return null;
+    if (!preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', $end) || $end === substr((string) $body['time'], 0, 5)) {
+        respond(['error' => 'Vælg en gyldig sluttid, der er forskellig fra starttiden.'], 422);
+    }
+    return $end;
 }
 
 function meetingCalendarUrl(array $config, string $calendarToken): string
@@ -233,7 +243,7 @@ function sendMeetingRegistrationConfirmation(PDO $pdo, array $config, int $meeti
         return ['sent' => false, 'error' => 'Ugyldig e-mailadresse.'];
     }
     $statement = $pdo->prepare(
-        'SELECT title, meeting_date::text AS date, to_char(meeting_time, \'HH24:MI\') AS time,
+        'SELECT title, meeting_date::text AS date, to_char(meeting_time, \'HH24:MI\') AS time, to_char(ends_at, \'HH24:MI\') AS "effectiveEndTime",
                 address, calendar_token AS "calendarToken"
          FROM meetings WHERE id = :id'
     );
@@ -245,16 +255,17 @@ function sendMeetingRegistrationConfirmation(PDO $pdo, array $config, int $meeti
     $subject = 'Mødebekræftelse: ' . $subjectTitle;
     $dateText = (new DateTimeImmutable((string) $meeting['date']))->format('d.m.Y');
     $calendarUrl = meetingCalendarUrl($config, (string) $meeting['calendarToken']);
+    $timeRange = $meeting['time'] . '–' . $meeting['effectiveEndTime'];
     $body = "Kære deltager,\n\n" .
         'Vi glæder os til at se dig til mødet den ' . $dateText .
-        ' kl. ' . (string) $meeting['time'] . ' på ' . (string) $meeting['address'] . "!\n\n" .
+        ' kl. ' . $timeRange . ' på ' . (string) $meeting['address'] . "!\n\n" .
         "Tilføj mødet til din kalender her:\n" .
         $calendarUrl .
         "\n\nVenlig hilsen\nEjendomsnetværket";
     $htmlBody = portalMeetingConfirmationHtml(
         $subjectTitle,
         $dateText,
-        (string) $meeting['time'],
+        $timeRange,
         (string) $meeting['address'],
         $calendarUrl
     );
@@ -753,7 +764,7 @@ if ($method === 'GET' && $action === 'meeting-calendar') {
     if ($token === '' || strlen($token) > 128) respond(['error' => 'Kalenderlinket er ugyldigt.'], 422);
     $statement = $pdo->prepare(
         'SELECT id, slug, title, meeting_date::text AS date,
-                to_char(meeting_time, \'HH24:MI:SS\') AS time, address, status
+                to_char(meeting_time, \'HH24:MI:SS\') AS time, ends_at::text AS "endsAt", address, status
          FROM meetings WHERE calendar_token = :token'
     );
     $statement->execute(['token' => $token]);
@@ -762,7 +773,7 @@ if ($method === 'GET' && $action === 'meeting-calendar') {
 
     $timezone = new DateTimeZone('Europe/Copenhagen');
     $startsAt = new DateTimeImmutable($meeting['date'] . ' ' . $meeting['time'], $timezone);
-    $endsAt = $startsAt->modify('+1 hour');
+    $endsAt = new DateTimeImmutable($meeting['endsAt'], $timezone);
     $startsUtc = $startsAt->setTimezone(new DateTimeZone('UTC'));
     $endsUtc = $endsAt->setTimezone(new DateTimeZone('UTC'));
     $meetingUrl = portalBaseUrl($config) . '/moede.html?id=' . urlencode((string) $meeting['slug']);
@@ -1333,12 +1344,12 @@ if ($method === 'GET' && $action === 'my-groups') {
 if ($method === 'GET' && $action === 'meetings') {
     $meetings = $pdo->query(
         'SELECT m.id::text, m.slug, m.title, m.meeting_date::text AS "date",
-                to_char(m.meeting_time, \'HH24:MI\') AS "time", m.address,
+                to_char(m.meeting_time, \'HH24:MI\') AS "time", to_char(m.ends_at, \'HH24:MI\') AS "effectiveEndTime", to_char(m.meeting_end_time, \'HH24:MI\') AS "endTime", m.address,
                 m.calendar_token AS "calendarToken",
                 m.cover_image_stored_name AS "coverImageStoredName",
                 CASE
                     WHEN m.status = \'cancelled\' THEN \'cancelled\'
-                    WHEN (m.meeting_date + m.meeting_time) < (CURRENT_TIMESTAMP AT TIME ZONE \'Europe/Copenhagen\') THEN \'held\'
+                    WHEN m.ends_at < (CURRENT_TIMESTAMP AT TIME ZONE \'Europe/Copenhagen\') THEN \'held\'
                     ELSE m.status
                 END AS status,
                 m.partners_text AS "partners", m.program_text AS "program",
@@ -2622,16 +2633,17 @@ if ($method === 'POST' && $action === 'admin-meetings') {
     requireAdmin();
     $body = requestBody();
     required($body, ['title', 'date', 'time', 'address']);
+    $endTime = meetingEndTime($body);
     $groupIds = idList($body, 'groupIds', 'groupId');
     $pdo->beginTransaction();
     $statement = $pdo->prepare(
-        'INSERT INTO meetings (slug, title, meeting_date, meeting_time, address, status, group_id, partners_text, program_text, location_text, files_text, guests_text, invite_text, rsvp_approval_mode)
-         VALUES (:slug, :title, :meeting_date, :meeting_time, :address, :status, :group_id, :partners, :program, :location, :files, :guests, :invite, :approval_mode)
+        'INSERT INTO meetings (slug, title, meeting_date, meeting_time, meeting_end_time, address, status, group_id, partners_text, program_text, location_text, files_text, guests_text, invite_text, rsvp_approval_mode)
+         VALUES (:slug, :title, :meeting_date, :meeting_time, :meeting_end_time, :address, :status, :group_id, :partners, :program, :location, :files, :guests, :invite, :approval_mode)
          RETURNING id::text, slug'
     );
     $statement->execute([
         'slug' => slugify((string) $body['title']) . '-' . time(), 'title' => trim((string) $body['title']),
-        'meeting_date' => $body['date'], 'meeting_time' => $body['time'], 'address' => trim((string) $body['address']),
+        'meeting_date' => $body['date'], 'meeting_time' => $body['time'], 'meeting_end_time' => $endTime, 'address' => trim((string) $body['address']),
         'status' => $body['status'] ?? 'upcoming', 'group_id' => $groupIds[0] ?? null,
         'partners' => nullable($body, 'partners'), 'program' => nullable($body, 'program'),
         'location' => nullable($body, 'location'), 'files' => nullable($body, 'files'),
@@ -2648,10 +2660,11 @@ if ($method === 'POST' && $action === 'admin-update-meeting') {
     requireAdmin();
     $body = requestBody();
     required($body, ['meetingId', 'title', 'date', 'time', 'address']);
+    $endTime = meetingEndTime($body);
     $groupIds = idList($body, 'groupIds', 'groupId');
     $pdo->beginTransaction();
     $statement = $pdo->prepare(
-        'UPDATE meetings SET title = :title, meeting_date = :meeting_date, meeting_time = :meeting_time,
+        'UPDATE meetings SET title = :title, meeting_date = :meeting_date, meeting_time = :meeting_time, meeting_end_time = :meeting_end_time,
              address = :address, status = :status, group_id = :group_id, partners_text = :partners,
              program_text = :program, location_text = :location, files_text = :files,
              guests_text = :guests, invite_text = :invite,
@@ -2663,7 +2676,7 @@ if ($method === 'POST' && $action === 'admin-update-meeting') {
         'id' => (int) $body['meetingId'],
         'title' => trim((string) $body['title']),
         'meeting_date' => $body['date'],
-        'meeting_time' => $body['time'],
+        'meeting_time' => $body['time'], 'meeting_end_time' => $endTime,
         'address' => trim((string) $body['address']),
         'status' => $body['status'] ?? 'upcoming',
         'group_id' => $groupIds[0] ?? null,

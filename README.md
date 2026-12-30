@@ -247,6 +247,7 @@ the migrations that have not previously been applied, in numeric order:
 | 024 | Partner-profile cover-picture metadata |
 | 025 | Member-created group bulletins with title, category, status and expiry |
 | 026 | Stable meeting-calendar tokens for confirmation emails and ICS downloads |
+| 027 | Optional meeting end time, defaulting to 150 minutes after start |
 
 The project does not yet have a migration ledger. Record the last applied
 migration as part of the deployment notes. Back up the database before applying
@@ -372,9 +373,9 @@ unless the safety checks are deliberately changed.
 If GitHub Actions deployment is unavailable:
 
 1. Back up the current `portal/` directory and PostgreSQL database.
-2. Apply any required database migrations. Apply migrations 025 and 026 when
+2. Apply any required database migrations. Apply migrations 025 through 027 when
    upgrading from 024; a database that still ends at 021 needs migrations 022
-   through 026 in numeric order.
+   through 027 in numeric order.
 3. Run `pwsh -NoProfile -File scripts/build-deploy.ps1`.
 4. Upload the contents of `dist/portal/` to `portal/`.
 5. Do not modify `portal-config.php`, `portal-private/` or `public_html/`.

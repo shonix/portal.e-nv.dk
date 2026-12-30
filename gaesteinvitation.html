@@ -66,7 +66,7 @@
       document.title = invitation.title + " | Mødeinvitation";
       document.getElementById("title").textContent = invitation.title;
       document.getElementById("date").textContent = new Date(invitation.date + "T00:00:00").toLocaleDateString("da-DK", {day:"numeric",month:"long",year:"numeric"});
-      document.getElementById("time").textContent = "kl. " + invitation.time;
+      document.getElementById("time").textContent = "kl. " + invitation.time + "–" + invitation.effectiveEndTime;
       document.getElementById("address").textContent = invitation.address;
       document.getElementById("guest-name").textContent = invitation.name;
       document.getElementById("company").textContent = invitation.company || "Ikke angivet";

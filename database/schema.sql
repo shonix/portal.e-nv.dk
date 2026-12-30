@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS meetings (
   title TEXT NOT NULL,
   meeting_date DATE NOT NULL,
   meeting_time TIME NOT NULL,
+  meeting_end_time TIME,
+  ends_at TIMESTAMP GENERATED ALWAYS AS (
+    CASE WHEN meeting_end_time IS NULL THEN meeting_date + meeting_time + INTERVAL '150 minutes'
+         WHEN meeting_end_time < meeting_time THEN (meeting_date + 1) + meeting_end_time
+         ELSE meeting_date + meeting_end_time END
+  ) STORED,
   address TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'upcoming' CHECK (status IN ('upcoming', 'held', 'cancelled')),
   partners_text TEXT,

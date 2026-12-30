@@ -940,8 +940,9 @@
   function effectiveMeetingStatus(meeting) {
     if (meeting.status === "cancelled") return "cancelled";
     var time = String(meeting.time || "00:00").slice(0, 5);
-    var startsAt = new Date(String(meeting.date || "") + "T" + time + ":00");
-    return !Number.isNaN(startsAt.getTime()) && startsAt < new Date()
+    var endsAt = new Date(String(meeting.date) + "T" + meeting.effectiveEndTime + ":00");
+    if (meeting.effectiveEndTime < time) endsAt.setDate(endsAt.getDate() + 1);
+    return endsAt < new Date()
       ? "held"
       : (meeting.status || "upcoming");
   }
@@ -1061,7 +1062,7 @@
       return '<a class="meeting" data-status="' + PortalData.escape(status) + '" data-month="'+PortalData.escape(String(meeting.date||"").slice(0,7))+'" data-group-ids="' + PortalData.escape(groupIds) + '" href="moede.html?id=' + encodeURIComponent(meeting.slug) + '">' + image +
         '<span class="meeting-shade"></span><span class="meeting-date" aria-label="'+PortalData.escape(fullDate)+'"><strong>'+PortalData.escape(day)+'</strong><span>'+PortalData.escape(month)+'</span></span>' +
         '<span class="status ' + PortalData.escape(status) + '">' + PortalData.escape(statusLabels[status] || status) + '</span>' +
-        '<span class="meeting-content"><h3>' + PortalData.escape(meeting.title) + '</h3><p>kl. ' + PortalData.escape(meeting.time) + (meeting.groupNames?' · '+PortalData.escape(meeting.groupNames):'') + '</p><p>' + PortalData.escape(meeting.address) + '</p></span></a>';
+        '<span class="meeting-content"><h3>' + PortalData.escape(meeting.title) + '</h3><p>kl. ' + PortalData.escape(meeting.time + "–" + meeting.effectiveEndTime) + (meeting.groupNames?' · '+PortalData.escape(meeting.groupNames):'') + '</p><p>' + PortalData.escape(meeting.address) + '</p></span></a>';
     }).join("") : '<p class="portal-meta">Der er ingen møder endnu.</p>';
     applyMeetingFilters();
   }).catch(function () {
